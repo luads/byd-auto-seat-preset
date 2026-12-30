@@ -12,7 +12,7 @@ class FeedbackProbeTest {
     assertTrue(p.summary().contains("1 changes"))
     assertTrue(p.summary().contains("last raw 1.0"))
     assertFalse(FeedbackProbe.liveMovementAllowed())
-    assertTrue(p.summary().contains("No movement path is unlocked"))
+    assertTrue(p.summary().contains("Diagnostic only"))
     assertFalse(p.accept(sample(route="unknown")))
   }
   @Test fun expiredCancelledAndBackwardsSamplesAreDiscarded() {

@@ -11,61 +11,71 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Shared native preview and overlay view. Callbacks are wired only by the caller. */
+/** Same layout for the window and inert settings preview. No vehicle call from the preview. */
 object FloatingPanelView {
-  fun create(context: Context, close: () -> Unit, recall: (String) -> Unit, previewOnly: Boolean = false): View {
-    fun dp(n: Int) = (n * context.resources.displayMetrics.density).toInt()
-    fun shape(color: Int, radius: Int) = GradientDrawable().apply {
-      setColor(color); cornerRadius = dp(radius).toFloat()
-      setStroke(dp(1), 0xFF303841.toInt())
+  fun create(context:Context,close:()->Unit,recall:(String)->Unit,previewOnly:Boolean=true,
+             compact:Boolean=false,resize:()->Unit={}):View {
+    fun dp(n:Int)=(n*context.resources.displayMetrics.density).toInt()
+    fun shape(color:Int,radius:Int)=GradientDrawable().apply {
+      setColor(color);cornerRadius=dp(radius).toFloat();setStroke(dp(1),0xFF39434F.toInt())
     }
-    fun label(value: String, size: Float, color: Int) = TextView(context).apply {
-      text = value; textSize = size; setTextColor(context.getColor(color))
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-      maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+    fun label(value:String,size:Float,color:Int)=TextView(context).apply {
+      text=value;textSize=size;setTextColor(context.getColor(color))
+      typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+      maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;gravity=Gravity.CENTER
     }
-    val root = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(12))
-      background = shape(context.getColor(R.color.matte_surface), 20)
+    val root=LinearLayout(context).apply {
+      orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(2),dp(10),dp(10))
+      background=shape(context.getColor(R.color.matte_surface),22)
     }
-    val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    header.addView(label("Seat presets  ⋮⋮", 14f, R.color.matte_muted).apply { tag = "panel-drag-handle"; contentDescription = "Drag panel"; gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, dp(48), 1f))
-    header.addView(label("×", 26f, R.color.matte_silver).apply {
-      gravity = Gravity.CENTER; contentDescription = "Close floating panel"
-      isClickable = true; setOnClickListener { close() }
-    }, LinearLayout.LayoutParams(dp(48), dp(48)))
-    val stop=label("Stop",16f,R.color.matte_silver).apply {
-      tag="stop-seat-load";gravity=Gravity.CENTER;isClickable=true
-      visibility=if(!previewOnly && Vehicle.moving()) View.VISIBLE else View.GONE
-      setOnClickListener { Vehicle.cancel();text="Stopping…" }
-    }
-    header.addView(stop,LinearLayout.LayoutParams(dp(76),dp(48)))
+    val header=LinearLayout(context).apply { gravity=Gravity.CENTER_VERTICAL }
+    header.addView(label("⋮⋮   Seat Presets",15f,R.color.matte_muted).apply {
+      gravity=Gravity.CENTER_VERTICAL;tag="panel-drag-handle";contentDescription="Drag panel"
+      setPadding(dp(8),0,0,0)
+    },LinearLayout.LayoutParams(0,dp(48),1f))
+    header.addView(label(if(compact) "Full" else "Compact",15f,R.color.matte_blue).apply {
+      tag="resize";setOnClickListener { resize() }
+    },LinearLayout.LayoutParams(dp(84),dp(48)))
+    header.addView(label("×",25f,R.color.matte_muted).apply {
+      tag="close";contentDescription="Hide until next park";setOnClickListener { close() }
+    },LinearLayout.LayoutParams(dp(48),dp(48)))
     root.addView(header)
-    val targets = LinearLayout(context)
-    PresetStore(context).favourites().forEachIndexed { slot, preset ->
-      val target = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-        setPadding(dp(8), dp(6), dp(8), dp(8))
-        val tile = shape(context.getColor(R.color.matte_raised), 18)
-        background = RippleDrawable(ColorStateList.valueOf(0x445AA8ED), tile, null)
-        elevation = dp(1).toFloat()
-        isClickable = true; isFocusable = true
-        contentDescription = "Recall preset for ${preset.name}"
-        setOnClickListener { recall(preset.id);if(!previewOnly && Vehicle.moving()) stop.visibility=View.VISIBLE }
+    val targets=LinearLayout(context).apply { tag="targets" }
+    PresetStore(context).favourites().forEachIndexed { slot,preset ->
+      val allowed=previewOnly || (preset.position!=null && Vehicle.adapter(context).recallValidated)
+      val tile=LinearLayout(context).apply {
+        orientation=if(compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        gravity=Gravity.CENTER;setPadding(dp(6),dp(4),dp(6),dp(5))
+        background=RippleDrawable(ColorStateList.valueOf(0x445AA8ED),shape(context.getColor(R.color.matte_raised),16),null)
+        contentDescription="Load seat for ${preset.name}"
+        setOnClickListener { if(previewOnly || !Vehicle.moving()) recall(preset.id) }
+        isEnabled=allowed;alpha=if(allowed) 1f else .65f
       }
-      target.addView(ImageView(context).apply {
-        setImageResource(R.drawable.seat_matte); scaleType = ImageView.ScaleType.FIT_CENTER
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      }, LinearLayout.LayoutParams(-1, 0, 1f))
-      target.addView(label(preset.name, 23f, R.color.matte_silver).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
-      if (!previewOnly && (preset.position == null || !Vehicle.adapter(context).recallValidated)) {
-        target.addView(label(if (preset.position == null) "Not saved" else "Unavailable", 12f, R.color.matte_muted).apply { gravity = Gravity.CENTER })
-        target.isEnabled = false; target.alpha = 0.65f
-      }
-      targets.addView(target, LinearLayout.LayoutParams(0, -1, 1f).apply { if (slot == 0) marginEnd = dp(5) else marginStart = dp(5) })
+      if(!compact) tile.addView(ImageView(context).apply {
+        setImageResource(R.drawable.seat_matte);scaleType=ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      },LinearLayout.LayoutParams(-1,0,1f))
+      val line=LinearLayout(context).apply { gravity=Gravity.CENTER }
+      line.addView(label("0${slot+1}",14f,if(slot==0) R.color.matte_blue else R.color.matte_ready),LinearLayout.LayoutParams(dp(28),-2))
+      line.addView(label(preset.name,if(compact) 17f else 19f,R.color.matte_silver),LinearLayout.LayoutParams(-2,-2))
+      tile.addView(line,LinearLayout.LayoutParams(-1,-2))
+      if(!allowed && !compact) tile.addView(label(if(preset.position==null) "Not saved" else "Movement off",12f,R.color.matte_muted))
+      targets.addView(tile,LinearLayout.LayoutParams(0,-1,1f).apply { if(slot==0) marginEnd=dp(4) else marginStart=dp(4) })
     }
-    root.addView(targets, LinearLayout.LayoutParams(-1, 0, 1f))
+    root.addView(targets,LinearLayout.LayoutParams(-1,0,1f))
+    if(!previewOnly) {
+      root.addView(label("Stop",22f,R.color.matte_ink).apply {
+        tag="stop-seat-load";background=shape(0xffffb4a9.toInt(),16)
+        setOnClickListener { Vehicle.cancel();text="Stopping…" }
+      },LinearLayout.LayoutParams(-1,0,1f))
+      update(root)
+    }
     return root
+  }
+  fun update(view:View) {
+    val busy=Vehicle.loading()
+    for(tag in listOf("resize","close","targets")) view.findViewWithTag<View>(tag).visibility=if(busy) View.GONE else View.VISIBLE
+    view.findViewWithTag<TextView>("panel-drag-handle").text=if(busy) SeatMotionState.progress else "⋮⋮   Seat Presets"
+    view.findViewWithTag<TextView>("stop-seat-load").apply { visibility=if(busy) View.VISIBLE else View.GONE;if(!busy) text="Stop" }
   }
 }

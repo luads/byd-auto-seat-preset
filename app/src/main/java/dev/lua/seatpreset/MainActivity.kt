@@ -23,7 +23,8 @@ class MainActivity : ComponentActivity() {
   private var settingsView: ComposeView? = null
   private val settingsState = mutableStateOf<SettingsUiState?>(null)
   private val backgroundColor = Color.rgb(20, 23, 27)
-  private val panelColor = Color.rgb(32, 37, 43)
+  private val homeState=mutableStateOf<HomeState?>(null)
+  private var homeView:ComposeView?=null
   private val textColor = Color.rgb(229, 233, 239)
   private val mutedColor = Color.rgb(168, 179, 193)
   private val accentColor = Color.rgb(90, 168, 237)
@@ -67,14 +68,15 @@ class MainActivity : ComponentActivity() {
     super.onSaveInstanceState(outState)
   }
   override fun onResume() { super.onResume(); HomeVisibilityService.instance?.hide(); Startup.retry(this); if (::store.isInitialized) safeRender() }
-  override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus);SeatMotionState.mainVisible=hasFocus }
+  override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus);SeatMotionState.mainVisible=hasFocus
+    if(!hasFocus && SeatMotionState.origin in listOf(RecallOrigin.CARD,RecallOrigin.EDITOR)) Vehicle.cancel() }
   override fun onPause() { SeatMotionState.mainVisible=false;Vehicle.cancel();super.onPause() }
   override fun onStop() { captureSession++; super.onStop() }
   override fun onDestroy() { runCatching { unregisterReceiver(unlockedReceiver) }; worker.shutdownNow(); super.onDestroy() }
 
   private fun safeRender() { render() }
   private fun render() { runCatching { renderReady() }.onFailure {
-    settingsView?.disposeComposition();settingsView=null
+    settingsView?.disposeComposition();settingsView=null;homeView?.disposeComposition();homeView=null
     setContentView(android.widget.TextView(this).apply {
       text = getString(R.string.storage_not_ready); setPadding(32, 32, 32, 32)
       setOnClickListener { Startup.retry(this@MainActivity); safeRender() }
@@ -82,8 +84,10 @@ class MainActivity : ComponentActivity() {
   } }
   private fun renderReady() {
     StorageAccess.requireUnlocked(this)
+    if(settings || demoControls) { homeView?.disposeComposition();homeView=null }
     if(settings) { renderSettings();return }
     settingsView?.disposeComposition();settingsView=null
+    if(!demoControls || !BuildConfig.DEMO) { renderPresets();return }
     page = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(32), dp(40), dp(32), dp(40))
@@ -94,7 +98,7 @@ class MainActivity : ComponentActivity() {
     header.addView(action(if (settings || demoControls) "Presets" else "Settings") { if (settings || demoControls) { settings = false; demoControls = false } else settings = true; render() },LinearLayout.LayoutParams(-2,-2))
     page.addView(header)
     page.addView(text(if (BuildConfig.DEMO) "DEMO · simulated vehicle, no physical movement" else "PRE-ALPHA · two favourite driving presets", 15f, mutedColor))
-    if (demoControls && BuildConfig.DEMO) renderDemo() else renderPresets()
+    renderDemo()
     val frame = FrameLayout(this).apply {
       addView(page, FrameLayout.LayoutParams(dp(minOf(resources.configuration.screenWidthDp, 1280)), -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
     }
@@ -102,72 +106,32 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun renderPresets() {
-    val vehicle = Vehicle.adapter(this)
-    val block = if (BuildConfig.DEMO) RecallPolicy.blockReason(vehicle.snapshot(), android.os.SystemClock.elapsedRealtime()) else if(!SeatWritePolicy.allowed()) SeatWritePolicy.BLOCK_REASON else if(SeatControl.enabled(this)) "Hold to save. Tap to load in P." else "Seat movement is off. Enable it in Settings."
-    page.addView(text(block ?: "P · parking brake confirmed", 16f, if (block == null) getColor(R.color.matte_ready) else getColor(R.color.matte_caution)))
-    val wide = resources.configuration.screenWidthDp >= 600
-    if(!BuildConfig.DEMO && Vehicle.moving()) page.addView(action("Stop seat load") { Vehicle.cancel();toast("Stop requested. Keep native controls ready.");render() })
-    val favourites = store.favourites()
-    (favourites + store.all().filter { p -> favourites.none { it.id == p.id } }).chunked(if (wide) 2 else 1).forEach { pair ->
-      val cards = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
-      pair.forEach { preset ->
-        val saved = preset.position != null
-        val card = LinearLayout(this).apply {
-          orientation = LinearLayout.VERTICAL
-          background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x335AA8ED), rounded(panelColor, 28), null)
-          setPadding(dp(28), dp(24), dp(28), dp(28))
-          isClickable = true; isFocusable = true; isLongClickable = true
-          contentDescription = "${preset.name}. Hold to save current position; tap to use saved position."
-          setOnLongClickListener { capture(preset); true }
-          setOnClickListener {
-            runCatching {
-              if (!saved) toast("Hold this card to save the current position")
-              else if (BuildConfig.DEMO) { toast(Vehicle.recall(this@MainActivity, preset).message); render() }
-              else { Vehicle.requestRecall(this@MainActivity,preset) { result -> if(!isDestroyed) { toast(result.message);render() } };render() }
-            }.onFailure { toast(it.message ?: "Action failed") }
-          }
-        }
-        val heading = row().apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        heading.addView(text(preset.name, 32f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(action("Edit") { editPreset(preset) }.apply {
-          contentDescription = "Edit ${preset.name}"
-          background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x335AA8ED), rounded(Color.TRANSPARENT, 14), null)
-          setTextColor(mutedColor)
-        },LinearLayout.LayoutParams(-2,-2))
-        card.addView(heading)
-        card.addView(text(if (favourites.any { it.id == preset.id }) "FAVOURITE" else "PRESET", 12f, mutedColor))
-        card.addView(ImageView(this).apply {
-          setImageResource(R.drawable.seat_matte); scaleType = ImageView.ScaleType.FIT_CENTER
-          importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-          setPadding(0, dp(16), 0, dp(16))
-        }, LinearLayout.LayoutParams(-1, dp(if (wide) 240 else 180)))
-        val footer = row().apply { gravity = android.view.Gravity.CENTER_VERTICAL; if (!wide) orientation = LinearLayout.VERTICAL }
-        footer.addView(text(if (saved) "Position saved" else "No position saved", 16f, mutedColor), if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
-        footer.addView(text(if (saved) { if (BuildConfig.DEMO) "Use preset  →" else "Use preset  →" } else "Hold to save", 18f, accentColor))
-        card.addView(footer)
-        val params = if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
-        params.setMargins(dp(6), dp(24), dp(6), dp(16))
-        cards.addView(card, params)
+    val favourites=store.favourites()
+    val presets=favourites + store.all().filter { p -> favourites.none { it.id==p.id } }
+    val status=store.storageMessage() ?: when {
+      BuildConfig.DEMO -> "Demo · no physical movement"
+      !SeatControl.enabled(this) -> "Movement is off · enable it in Settings"
+      else -> "Hold a card to save · Load in P with the parking brake applied"
+    }
+    homeState.value=HomeState(presets,status,store.result.takeUnless { it.startsWith("Select either favourite") }.orEmpty(),BuildConfig.DEMO && store.developerMode)
+    if(homeView==null) {
+      homeView=ComposeView(this).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        setContent { homeState.value?.let { state ->
+          PresetScreen(state,settings={ settings=true;render() },
+            add={ nameDialog("New preset","") { name -> store.save(store.all()+Preset(UUID.randomUUID().toString(),name));changed() } },
+            demo={ demoControls=true;render() },edit=::editPreset,save=::capture,load=::loadPreset)
+        } }
       }
-      page.addView(cards)
+      setContentView(checkNotNull(homeView))
     }
-    val result = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      background = rounded(panelColor, 14)
-      setPadding(dp(20), dp(8), dp(20), dp(12))
-      addView(text("Last request", 13f, mutedColor))
-      addView(text(store.result, 18f))
+  }
+  private fun loadPreset(preset:Preset,axes:Set<String>?) {
+    if(captureBusy || Vehicle.moving()) return toast("Wait for the current operation")
+    if(BuildConfig.DEMO) { toast(Vehicle.recall(this,preset).message);render();return }
+    Vehicle.requestRecall(this,preset,axes,if(axes==null) RecallOrigin.CARD else RecallOrigin.EDITOR) { result ->
+      if(!isDestroyed) { toast(result.message);render() }
     }
-    if (BuildConfig.DEMO && !store.result.startsWith("Select either favourite")) page.addView(result)
-    store.storageMessage()?.let { page.addView(text(it, 16f, getColor(R.color.matte_caution))) }
-    val actions = row().apply { if (!wide) orientation = LinearLayout.VERTICAL }
-    actions.addView(action("Add preset") { nameDialog("New preset", "") { name -> store.save(store.all() + Preset(UUID.randomUUID().toString(), name)); changed() } })
-    actions.addView(action("Home panel") { settings = true; render() })
-    if (BuildConfig.DEMO && store.developerMode) actions.addView(action("Demo controls") { demoControls = true; render() })
-    for (index in 0 until actions.childCount) {
-      actions.getChildAt(index).layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12); bottomMargin = dp(8) }
-    }
-    page.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
   }
 
   private fun renderDemo() {
@@ -214,7 +178,8 @@ class MainActivity : ComponentActivity() {
       presets=store.all().map(::choice),favourites=store.favourites().map(::choice),storageMessage=store.storageMessage(),
       movementEnabled=SeatControl.enabled(this),movementPaused=!BuildConfig.DEMO && !SeatWritePolicy.allowed(),
       homeReady=Settings.canDrawOverlays(this) && panel.observerEnabled(),homeEnabled=panel.enabled,
-      panelWidth=PanelPlacement.width(this),panelMessage=panelSetupMessage,panelBusy=panelSetupBusy,
+      seatAccess=VehicleReadSetup.missing(this).isEmpty() && checkSelfPermission(NativeSeatAccess.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED,
+      compact=PanelPlacement.compact(this),panelWidth=PanelPlacement.width(this),panelMessage=panelSetupMessage,panelBusy=panelSetupBusy,
       childEnabled=bindings.enabled,leftPresetId=bindings.preset(ChildSide.LEFT)?.id,rightPresetId=bindings.preset(ChildSide.RIGHT)?.id,
       startupEnabled=Startup.enabled(this),startupGranted=Startup.canWrite(this),startupStatus=store.startup,
       checkOnStart=store.checkUpdatesOnStart,autoUpdates=SilentUpdater.enabled(this),
@@ -247,6 +212,7 @@ class MainActivity : ComponentActivity() {
   }
   private fun settingsToggleAction(setting:SettingsToggle,on:Boolean) {
     when(setting) {
+      SettingsToggle.COMPACT -> { PanelPlacement.setCompact(this,on);render() }
       SettingsToggle.DEVELOPER -> { store.developerMode=on;if(!on) { HomePanelSettings(this).parkOnly=true;demoControls=false };render() }
       SettingsToggle.HOME -> {
         check(!on || (Settings.canDrawOverlays(this) && HomePanelSettings(this).observerEnabled())) { "Set up home access first" }
@@ -265,6 +231,7 @@ class MainActivity : ComponentActivity() {
   private fun settingsCommand(command:SettingsCommand) {
     when(command) {
       SettingsCommand.BACK -> { settings=false;render() }
+      SettingsCommand.SETUP_SEAT -> setupVehicleReadings(true)
       SettingsCommand.SETUP_HOME -> setupPanel(true)
       SettingsCommand.RESET_PANEL -> { PanelPlacement.reset(this);render() }
       SettingsCommand.CAR_STARTUP -> openCarStartup()
@@ -365,17 +332,17 @@ class MainActivity : ComponentActivity() {
     }.onFailure { WidgetDiagnostics.record(this, "backup result failed request=$requestCode type=${it.javaClass.simpleName}"); toast("Backup failed. Saved presets were kept.") }
   }
 
-  private fun setupVehicleReadings() {
+  private fun setupVehicleReadings(control:Boolean=false) {
     if(captureBusy) return
     captureBusy=true;val session=captureSession;toast("Setting up vehicle readings…")
     worker.execute {
-      val report=runCatching { VehicleReadSetup.enable(this) }.getOrElse {
+      val report=runCatching { if(control) NativeSeatAccess.enable(this) else VehicleReadSetup.enable(this) }.getOrElse {
         SeatDiagnostics.event(this,"read-setup","failed="+SeatDiagnostics.failure(it))
         "Vehicle reading setup could not finish. Keep the setup connection available and retry. See the private report."
       }
       runOnUiThread {
         captureBusy=false
-        if(!isDestroyed && !isFinishing && session==captureSession) showReport("Vehicle readings",report)
+        if(!isDestroyed && !isFinishing && session==captureSession) { render();showReport(if(control) "Seat access" else "Vehicle readings",report) }
       }
     }
   }
@@ -415,9 +382,9 @@ class MainActivity : ComponentActivity() {
       }.show()
   }
   private fun captureLive(preset: Preset) {
-    if (captureBusy) return
+    if (captureBusy || Vehicle.moving()) return toast("Wait for the current operation")
     AlertDialog.Builder(this).setTitle("Save current position for ${preset.name}?")
-      .setMessage(if (preset.position == null) "Park in P. Saves independent seat coordinates and available mirror readings. Preset loading does not move mirrors." else "Park in P. Replace this independent seat position and available mirror readings?")
+      .setMessage(if (preset.position == null) "Park in P. Saves independent seat coordinates and available mirror readings. Load mirrors separately from this card." else "Park in P. Replace this independent seat position and available mirror readings?")
       .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
         captureBusy = true; val session = captureSession
         toast("Saving position…")
@@ -425,6 +392,8 @@ class MainActivity : ComponentActivity() {
           val trace="capture-"+java.util.UUID.randomUUID()
           SeatDiagnostics.event(this,trace,"presetId=${preset.id} requestedAtMs=${android.os.SystemClock.elapsedRealtime()}")
           val result = runCatching {
+            check(SeatMotionState.operations.beginMotion()) { "Another operation is running" }
+            try {
             val bridge = OemReadBridge(this)
             val park=bridge.rawPark()
             SeatDiagnostics.event(this,trace,"rawGearMode=${park.first} rawEPB=${park.second} noCommand=true")
@@ -436,6 +405,7 @@ class MainActivity : ComponentActivity() {
             check(bridge.rawPark().first == 1 && session == captureSession) { "Save cancelled" }
             // Only persist an observation. No inferred freshness, identity or vehicle command.
             store.save(store.all().map { if (it.id == preset.id) it.copy(position = b, capturedAtMs = System.currentTimeMillis()) else it })
+            } finally { SeatMotionState.operations.endMotion() }
           }.onFailure { SeatDiagnostics.event(this,trace,"saveFailed="+SeatDiagnostics.failure(it)) }
           runOnUiThread {
             captureBusy = false

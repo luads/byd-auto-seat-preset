@@ -27,13 +27,13 @@ internal data class PresetChoice(val id:String,val name:String)
 internal data class SettingsUiState(
   val presets:List<PresetChoice>,val favourites:List<PresetChoice>,val storageMessage:String?,
   val movementEnabled:Boolean,val movementPaused:Boolean,val homeReady:Boolean,val homeEnabled:Boolean,
-  val panelWidth:Int,val panelMessage:String,val panelBusy:Boolean,val childEnabled:Boolean,val leftPresetId:String?,val rightPresetId:String?,
+  val seatAccess:Boolean,val compact:Boolean,val panelWidth:Int,val panelMessage:String,val panelBusy:Boolean,val childEnabled:Boolean,val leftPresetId:String?,val rightPresetId:String?,
   val startupEnabled:Boolean,val startupGranted:Boolean,val startupStatus:String,
   val checkOnStart:Boolean,val autoUpdates:Boolean,val autoUpdateStatus:String?,val updateMessage:String,val updateBusy:Boolean,
   val releaseVersion:String?,val developer:Boolean,val canExport:Boolean,val canImport:Boolean,val demo:Boolean,val version:String,val minimumPauseMs:Long=SeatCommandPause.DEFAULT_MS,
 )
-internal enum class SettingsToggle { MOVEMENT, HOME, CHILD, STARTUP, CHECK_UPDATES, AUTO_UPDATES, DEVELOPER }
-internal enum class SettingsCommand { BACK, SETUP_HOME, RESET_PANEL, CAR_STARTUP, CHECK_UPDATES, INSTALL, INSTALLER, INSPECT,
+internal enum class SettingsToggle { COMPACT, MOVEMENT, HOME, CHILD, STARTUP, CHECK_UPDATES, AUTO_UPDATES, DEVELOPER }
+internal enum class SettingsCommand { BACK, SETUP_SEAT, SETUP_HOME, RESET_PANEL, CAR_STARTUP, CHECK_UPDATES, INSTALL, INSTALLER, INSPECT,
   PRIVATE_REPORT, CLEAR_PRIVATE, SETUP_LOG, COPY_LOG, EXPORT, IMPORT, RESTORE_CONNECTION, COPY_SETUP, DEMO, MOTION, KEEP_RECOVERY, SETUP_READS, TRUST_LAB, SEND_DIAGNOSTICS, SEAT_TRIALS, BACKREST_TEST, FEEDBACK_PROBE }
 internal sealed interface SettingsAction {
   data class Command(val command:SettingsCommand):SettingsAction
@@ -50,13 +50,13 @@ private sealed interface SettingsDialog {
   data class Bind(val side:ChildSide):SettingsDialog
   data class Confirm(val action:SettingsAction,val title:String,val message:String,val accept:String):SettingsDialog
 }
-private val Canvas=Color(0xFF14171B)
-private val Card=Color(0xFF20252B)
-private val Raised=Color(0xFF29313A)
-private val Silver=Color(0xFFE5E9EF)
-private val Muted=Color(0xFFA8B3C1)
-private val Blue=Color(0xFF5AA8ED)
-private val Border=Color(0xFF353E48)
+internal val Canvas=Color(0xFF14171B)
+internal val Card=Color(0xFF20252B)
+internal val Raised=Color(0xFF29313A)
+internal val Silver=Color(0xFFE5E9EF)
+internal val Muted=Color(0xFFA8B3C1)
+internal val Blue=Color(0xFF5AA8ED)
+internal val Border=Color(0xFF353E48)
 
 @Composable
 internal fun SeatSettingsScreen(state:SettingsUiState,onAction:(SettingsAction)->Unit) {
@@ -125,7 +125,7 @@ internal fun SeatSettingsScreen(state:SettingsUiState,onAction:(SettingsAction)-
 }
 @Composable private fun Caption(text:String) { Text(text,fontSize=15.sp,color=Muted,lineHeight=21.sp) }
 @Composable private fun DividerLine() { HorizontalDivider(color=Border,modifier=Modifier.padding(vertical=4.dp)) }
-@Composable private fun TonalAction(label:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
+@Composable internal fun TonalAction(label:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
   FilledTonalButton(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(14.dp),modifier=modifier.heightIn(min=76.dp),
     colors=ButtonDefaults.filledTonalButtonColors(containerColor=Raised,contentColor=Silver),contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp)) {
     Text(label,fontSize=17.sp,lineHeight=22.sp)
@@ -166,6 +166,10 @@ internal fun SeatSettingsScreen(state:SettingsUiState,onAction:(SettingsAction)-
       if(it.startsWith("Recovered")) TonalAction("Confirm recovered presets",Modifier.fillMaxWidth()) { confirm(SettingsAction.Command(SettingsCommand.KEEP_RECOVERY),"Keep recovered presets?","Check recovered names and positions. No seat movement.","Keep presets") }
     }
     DividerLine();Text("Seat movement",fontSize=19.sp,fontWeight=FontWeight.Medium)
+    if(!state.demo && !state.seatAccess) TonalAction("Set up seat access",Modifier.fillMaxWidth()) {
+      confirm(SettingsAction.Command(SettingsCommand.SETUP_SEAT),"Set up seat access?",
+        "Request permission to read positions and send seat and mirror commands through the local connection. This does not move anything.","Set up")
+    }
     ToggleRow("Allow seat movement",state.movementEnabled) { enabled ->
       val change=SettingsAction.Toggle(SettingsToggle.MOVEMENT,enabled)
       if(!enabled) action(change) else confirm(change,"Allow seat movement?",
@@ -173,19 +177,19 @@ internal fun SeatSettingsScreen(state:SettingsUiState,onAction:(SettingsAction)-
         else "Allow owner-triggered preset loading in P with the parking brake applied. Keep native controls within reach. Enabling this switch does not move the seat.","Enable")
     }
     if(state.movementPaused) Text("The previous command path is blocked. Your choice is saved.",fontSize=15.sp,color=Color(0xFFE5B765),lineHeight=21.sp)
-    else Caption("Requires P and the parking brake.")
+    else Caption("P and parking brake required. Cards and shortcuts move the seat. Confirm mirrors separately in the app.")
     if(state.developer) {
       var expanded by remember { mutableStateOf(false) }
       Box {
-        TonalAction("Minimum command pause · ${state.minimumPauseMs} ms",Modifier.fillMaxWidth()) { expanded=true }
+        TonalAction("Axis pause · ${state.minimumPauseMs.coerceAtLeast(600)} ms",Modifier.fillMaxWidth()) { expanded=true }
         DropdownMenu(expanded=expanded,onDismissRequest={ expanded=false }) {
-          SeatCommandPause.choices.forEach { ms ->
-            DropdownMenuItem(text={ Text(if(ms==0L) "No minimum pause" else "$ms ms") },
+          listOf(600L,750L,1000L).forEach { ms ->
+            DropdownMenuItem(text={ Text("$ms ms") },
               modifier=Modifier.heightIn(min=64.dp),onClick={ expanded=false;action(SettingsAction.CommandPause(ms)) })
           }
         }
       }
-      Caption("Minimum time after release before the next command. Feedback time counts. Applies to the next load; unchanged feedback still stops loading.")
+      Caption("Settling time between axes. Applies to the next load.")
     }
   }
 }
@@ -195,17 +199,18 @@ internal fun SeatSettingsScreen(state:SettingsUiState,onAction:(SettingsAction)-
     if(!state.homeReady || state.panelBusy) TonalAction("Set up home panel",Modifier.fillMaxWidth(),!state.panelBusy) { confirm(SettingsAction.Command(SettingsCommand.SETUP_HOME),"Enable home access?","Allow the panel on home. Approve the Android prompt if shown. No seat movement.","Set up") }
     if(state.panelMessage.isNotBlank()) Caption(state.panelMessage)
     ToggleRow("Show on home in P",state.homeEnabled) { action(SettingsAction.Toggle(SettingsToggle.HOME,it)) }
+    ToggleRow("Compact layout",state.compact) { action(SettingsAction.Toggle(SettingsToggle.COMPACT,it)) }
     var size by remember(state.panelWidth) { mutableFloatStateOf(state.panelWidth.toFloat()) }
     var appearance by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-      val width=minOf(size.dp,maxWidth,360.dp)
-      key(state.favourites) {
+      val width=minOf(size.dp,maxWidth,520.dp)
+      key(state.favourites,state.compact) {
         AndroidView(factory={ context ->
           runCatching { FloatingPanelView.create(context,
             { android.widget.Toast.makeText(context,"Preview only",android.widget.Toast.LENGTH_SHORT).show() },
-            { android.widget.Toast.makeText(context,"Appearance preview only",android.widget.Toast.LENGTH_SHORT).show() }) }
+            { android.widget.Toast.makeText(context,"Appearance preview only",android.widget.Toast.LENGTH_SHORT).show() },compact=state.compact,resize={ action(SettingsAction.Toggle(SettingsToggle.COMPACT,!state.compact)) }) }
             .getOrElse { android.widget.TextView(context).apply { text="Panel preview unavailable" } }
-        },modifier=Modifier.width(width).height(width/2))
+        },modifier=Modifier.width(width).height(if(state.compact) 128.dp else width/2))
       }
     }
     TonalAction(if(appearance) "Hide appearance" else "Panel appearance",Modifier.fillMaxWidth()) { appearance=!appearance }

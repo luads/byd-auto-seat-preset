@@ -51,20 +51,35 @@ class DemoVehicle(context: Context) : VehicleAdapter {
 enum class RecallOrigin { CARD, PANEL, CHILD_LOCK, WIDGET, EDITOR }
 
 object Vehicle {
+  internal val progress=androidx.compose.runtime.mutableStateOf<String?>(null)
   private val recallWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
   private val inFlight=java.util.concurrent.atomic.AtomicBoolean(false)
   fun requestRecall(context: Context,preset: Preset,axes: Set<String>?=null,origin: RecallOrigin=RecallOrigin.CARD,done: (RecallResult)->Unit) {
-    if(!inFlight.compareAndSet(false,true)) { done(RecallResult(false,"A seat request is already running"));return }
+    if(SeatMotionState.operations.moving() || !inFlight.compareAndSet(false,true)) { done(RecallResult(false,"A seat request is already running"));return }
+    SeatMotionState.progress="Checking position"
+    SeatMotionState.origin=origin
+    progress.value=SeatMotionState.progress
+    HomeVisibilityService.instance?.updateLoad()
     val app=context.applicationContext
     val requestedAt=SystemClock.elapsedRealtime()
     val token=SeatMotionState.token()
     recallWorker.execute {
-      val result=try { recall(app,preset,axes,requestedAt,origin,token) } finally { inFlight.set(false) }
-      android.os.Handler(android.os.Looper.getMainLooper()).post { done(result) }
+      val result=try { recall(app,preset,axes,requestedAt,origin,token) } catch(_:Throwable) { RecallResult(false,"Load interrupted. Check physical controls.") } finally { SeatMotionState.origin=null;SeatMotionState.progress="" }
+      android.os.Handler(android.os.Looper.getMainLooper()).post { inFlight.set(false);progress.value=null;HomeVisibilityService.instance?.updateLoad();done(result) }
     }
   }
+  internal fun report(label:String) {
+    SeatMotionState.progress=label
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+      if(loading()) { progress.value=SeatMotionState.progress;HomeVisibilityService.instance?.updateLoad() }
+    }
+  }
+  fun loading()=inFlight.get()
   fun moving()=inFlight.get() || SeatMotionState.operations.moving()
-  fun cancel()=SeatMotionState.cancel()
+  fun cancel() {
+    SeatMotionState.cancel()
+    if(loading()) report("Stopping…")
+  }
   fun adapter(context: Context): VehicleAdapter = if (BuildConfig.DEMO) DemoVehicle(context) else LiveVehicle(context)
   fun recall(context: Context, preset: Preset,axes: Set<String>?=null,requestedAt: Long=SystemClock.elapsedRealtime(),origin: RecallOrigin=RecallOrigin.CARD,token:Long=SeatMotionState.token()): RecallResult {
     val trace=java.util.UUID.randomUUID().toString()
@@ -77,6 +92,7 @@ object Vehicle {
       if (!BuildConfig.DEMO && !SeatControl.enabled(context)) return@runCatching RecallResult(false,"Enable Seat movement in Settings first")
       val store=PresetStore(context)
       val value=if(store.storageMessage()!=null) RecallResult(false,"Review preset storage in Settings before use")
+        else if(!BuildConfig.DEMO && store.all().none { it==preset }) RecallResult(false,"Preset changed. Select it again.")
         else if(!BuildConfig.DEMO && (preset.position?.let { PositionFeedback.accepts(it) }!=true)) RecallResult(false,"Hold the preset card to record it again with typed feedback")
         else RecallController(if(BuildConfig.DEMO) adapter(context) else LiveVehicle(context,axes,requestedAt,trace,origin,token),SystemClock::elapsedRealtime).recall(preset)
       runCatching { store.result=value.message }

@@ -161,7 +161,7 @@ class BackrestTestActivity:Activity() {
         pulseBefore=before;pulseAfter=null;pulseAxis=axis;pulseDirection=direction;manual=false;log("before-pulse",before)
         val sdk=if(BuildConfig.DEMO) null else FeedbackOemBridge(applicationContext,trace)
         sdk.use {
-          if(mirror) it?.prepareMirrorTrial() else it?.prepareSignals()
+          if(mirror) it?.prepareMirrorSignals() else it?.prepareSignals()
           check(SeatControl.enabled(this)) { "Enable Seat movement first" }
           RecallPolicy.blockReason(state(),SystemClock.elapsedRealtime())?.let { reason->error(reason) }
           check(active && token==generation && SystemClock.elapsedRealtime()-requestedAt<=RecallPolicy.MAX_AGE_MS) { "Trial cancelled or request expired" }
@@ -172,7 +172,7 @@ class BackrestTestActivity:Activity() {
           val at=SystemClock.elapsedRealtime()
           try {
             if(BuildConfig.DEMO) synchronized(demo) { val old=demo.getValue(axis);demo[axis]=PositionFeedback.Sample(old.value+if(direction==1) 1 else -1,old.cacheAtNs+1) }
-            else if(mirror) it!!.mirrorTrialSignal(axis,direction) else it!!.signal(axis,direction)
+            else if(mirror) it!!.mirrorSignal(axis,direction) else it!!.signal(axis,direction)
             val heldAt=SystemClock.elapsedRealtime()
             while(SystemClock.elapsedRealtime()-heldAt<ms) {
               Thread.sleep(minOf(25L,(ms-(SystemClock.elapsedRealtime()-heldAt)).coerceAtLeast(1L)))
@@ -180,7 +180,7 @@ class BackrestTestActivity:Activity() {
               RecallPolicy.blockReason(state(),SystemClock.elapsedRealtime())?.let { reason->error(reason) }
             }
           } finally {
-            val released=runCatching { if(mirror) it?.mirrorTrialSignal(axis,0) else it?.signal(axis,0) }
+            val released=runCatching { if(mirror) it?.mirrorSignal(axis,0) else it?.signal(axis,0) }
             val releaseReturnedAt=SystemClock.elapsedRealtime()
             postReleaseTrace=before[axis]?.let { initial->PostReleaseTrace(axis,initial,releaseReturnedAt) }
             SeatDiagnostics.event(this,trace,"nativeRelease axis=$axis attempted=true returned=${released.isSuccess} elapsedMs=${releaseReturnedAt-at} releaseReturnedAtMs=$releaseReturnedAt physicalStop=owner-check")
@@ -223,10 +223,10 @@ class BackrestTestActivity:Activity() {
       val usable=runCatching { MirrorTrialCommand.changedOnlySelected(pulseAxis,before,after) }.getOrDefault(false)
       if(!usable) { output.text="Mirror evidence is unchanged, missing or coupled. No direction is saved.";return }
       AlertDialog.Builder(this).setTitle("Confirm mirror movement and stop?")
-        .setMessage("Confirm only the selected mirror direction moved briefly and stopped by itself, without physical intervention. This records evidence only. Mirrors remain excluded from preset loading.")
+        .setMessage("Confirm only the selected mirror direction moved briefly and stopped by itself, without physical intervention. This records evidence only. Mirror loads require a separate confirmation.")
         .setNegativeButton("Cancel",null).setPositiveButton("Confirm") { _,_->
           SeatDiagnostics.event(this,trace,"ownerConfirmedMirror axis=$pulseAxis action=${MirrorTrialCommand.action(pulseAxis,pulseDirection)} before=$before after=$after physicalStop=owner-confirmed presetEnabled=false")
-          output.text="Mirror result recorded privately. Mirror preset loading remains off."
+          output.text="Mirror result recorded privately. No preset changed."
         }.show();return
     }
     val inferred=runCatching { SeatSignalProfile.infer(pulseAxis,pulseDirection,before,after) }.getOrElse { output.text="Direction not usable: ${it.message}";return }

@@ -1,5 +1,13 @@
 # Pre-alpha validation
 
+## 0.2.0 · build 23
+
+215 JVM tests passed in each of the four variants. Both debug and signed release builds and all four lint tasks passed with no lint errors. Warnings remain. Tests cover held-direction renewal and release on every selected seat and mirror axis, cancellation, insufficient or stale feedback, stalled or reversed movement, coupling during the hold and settling, timing, late reads, permit loss, anomalous values and failed signals.
+
+Ten Android 11 emulator integration tests passed on the signed live build. A synthetic seven-field record exercised mirror confirmation, cancellation and blocked recall with movement disabled. The test restored the original document. The one-use private Lab transfer included held-movement and settling records. No Telegram upload was requested. Installation over the prior signed release, wide and narrow layouts, Back from Settings, save prompt and preview were checked. On the demo launcher both favourites changed the demo position in compact mode. Full/compact switching, overlay dismissal without changing the saved preference and hiding outside home were checked. Screenshots remain private.
+
+No physical commands were sent. DiLink window events, getter latency during movement, the optional door signal, direction, coasting, the ability to stop, actual one-tap completion and overnight behaviour still need owner validation. Start with a small seat change in P, EPB applied, clear space, door closed and physical controls available. Check the private report before a separate mirror-only load. Verify each mirror before driving. Do not repeatedly tap on a failure.
+
 ## 0.1.21 diagnostic build, 2026-11-09
 
 201 JVM tests passed in each demo/live debug/release variant. Required debug builds, stable-signed release builds and all four lint variants passed with zero errors. Both actual release APKs have the expected package, version 0.1.21/code 22, established public signing certificate and non-debuggable flag.

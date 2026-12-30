@@ -2,7 +2,7 @@ package dev.lua.seatpreset
 
 import kotlin.math.abs
 
-/** Simulation-first framework. No native adapter is wired until field feedback is verified. */
+/** Historical timing simulation, used only by unit tests. */
 internal object ContinuousSeatTrial {
   const val MAX_HOLD_MS=1_000L
   const val MAX_SAMPLE_AGE_MS=150L

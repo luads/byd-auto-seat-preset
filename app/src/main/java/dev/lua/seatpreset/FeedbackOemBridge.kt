@@ -6,7 +6,7 @@ import android.os.SystemClock
 import dadb.Dadb
 import dalvik.system.PathClassLoader
 
-/** Fixed typed reads and three native momentary setters. No native-bank or percentage command. */
+/** Fixed typed reads and fixed native momentary setters. No native-bank or percentage command. */
 internal class FeedbackOemBridge(private val context:Context,private val trace:String) : AutoCloseable {
   private var channel:Dadb?=null
   private val loader by lazy {
@@ -32,11 +32,40 @@ internal class FeedbackOemBridge(private val context:Context,private val trace:S
     MirrorTrialCommand.constants.forEach { (name,value)->check(constants.getField(name).getInt(null)==value) { "Mirror action mapping changed" } }
     device.javaClass.getMethod("turnRearviewMirror",Int::class.javaPrimitiveType).also { check(it.returnType==Void.TYPE) { "Mirror signal signature changed" } }
   }
-  fun prepareMirrorTrial() {
-    val method=mirrorSetter
-    SeatDiagnostics.event(context,trace,"mirrorTrialBinding receiver=${device.javaClass.name} method=${method.name} property=0x21403b74 releaseCandidate=0 physicalStop=unverified foldCommands=false presetRecall=false")
+  // Direct Float/Double bodywork getters, checked against typed car-service values at rest.
+  fun bindPositions(mirrors:Boolean):()->Map<String,Double> {
+    val cls=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice",false,loader)
+    val body=checkNotNull(cls.getMethod("getInstance",Context::class.java).invoke(null,context.applicationContext))
+    val methods=linkedMapOf<String,()->Double>()
+    fun bind(axis:String,name:String,area:Int?=null) {
+      val getter=if(area==null) cls.getMethod(name) else cls.getMethod(name,Int::class.javaPrimitiveType)
+      check(getter.returnType in listOf(java.lang.Float.TYPE,java.lang.Double.TYPE)) { "Unexpected position type for $axis" }
+      methods[axis]={
+        val raw=if(area==null) getter.invoke(body) else getter.invoke(body,area)
+        (raw as Number).toDouble().also { check(it in 0.0..100.0) { "Invalid $axis feedback" } }
+      }
+    }
+    bind("horizontal","getDriverSeatHorizontalPosition")
+    bind("backrest","getDriverSeatBackrestPosition")
+    bind("height","getDriverSeatHeightPosition")
+    if(mirrors) MirrorReadProbe.routes.forEach { bind(it.axis,it.method,it.area) }
+    SeatDiagnostics.event(context,trace,"bodywork directReadAxes="+methods.keys)
+    val door=runCatching { cls.getMethod("getDoorState",Int::class.javaPrimitiveType) }.getOrNull()
+    // Only the initial read can wait for the OEM service to connect. No signal has been sent.
+    GetterReadiness.read { methods.values.forEach { it() } }
+    val doorGuard=DriverDoorGuard()
+    return {
+      // Right-front door on this RHD installation. Never turn a missing reading into "closed".
+      val state=runCatching { door?.invoke(body,2) as? Int }.getOrNull()
+      check(doorGuard.checkState(state)) { "Driver door opened or its reading was lost" }
+      methods.mapValues { it.value() }
+    }
   }
-  fun mirrorTrialSignal(axis:String,direction:Int) {
+  fun prepareMirrorSignals() {
+    val method=mirrorSetter
+    SeatDiagnostics.event(context,trace,"mirrorBinding receiver=${device.javaClass.name} method=${method.name} property=0x21403b74 releaseCandidate=0 physicalStop=unverified foldCommands=false")
+  }
+  fun mirrorSignal(axis:String,direction:Int) {
     val action=MirrorTrialCommand.action(axis,direction)
     if(direction!=0) { StorageAccess.requireUnlocked(context);check(SeatControl.enabled(context)) { "Enable movement first" } }
     mirrorSetter.invoke(device,action)

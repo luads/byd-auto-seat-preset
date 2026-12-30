@@ -25,12 +25,14 @@ class HomeVisibilityService : AccessibilityService() {
     override fun onChange(selfChange: Boolean) { refreshVehicle() }
   }
   private var fading = false
+  private var dismissed=false
+  fun updateLoad() { if(!fading) panel?.let { FloatingPanelView.update(it) } }
   private val demoChanges = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshVehicle() }
   private lateinit var windows: WindowManager
   private var homePackage: String? = null
   private var homeClass: String? = null
   private val screenOff = object : BroadcastReceiver() {
-    override fun onReceive(context: Context?, intent: Intent?) { shortcuts.stop();hide() }
+    override fun onReceive(context: Context?, intent: Intent?) { resolveWanted=false;windowGeneration++;Vehicle.cancel();shortcuts.stop();hide() }
   }
   override fun onServiceConnected() {
     super.onServiceConnected(); reference = java.lang.ref.WeakReference(this)
@@ -54,7 +56,7 @@ class HomeVisibilityService : AccessibilityService() {
       if (panel != null && pkg == packageName && cls in setOf("android.widget.LinearLayout", "android.widget.FrameLayout")) return
       windowGeneration++
       if(pkg=="com.android.systemui" && cls=="android.widget.RelativeLayout") {
-        resolveWanted=true;resolveDashboard();return
+        hide();resolveWanted=true;resolveDashboard();return
       }
       resolveWanted=false
       val home = HomePanelPolicy.isHome(homePackage, homeClass, pkg, cls)
@@ -93,14 +95,18 @@ class HomeVisibilityService : AccessibilityService() {
     StorageAccess.requireUnlocked(this)
     val settings = HomePanelSettings(this)
     val allowed = if (BuildConfig.DEMO) {
-      PanelVisibility.allowed(homeVisible, settings.enabled, Vehicle.adapter(this).snapshot(), android.os.SystemClock.elapsedRealtime(), settings.parkOnly)
+      val snapshot=Vehicle.adapter(this).snapshot()
+      if(snapshot.gear!=null && snapshot.gear!=Gear.P) dismissed=false
+      PanelVisibility.allowed(homeVisible, settings.enabled, snapshot, android.os.SystemClock.elapsedRealtime(), settings.parkOnly)
     } else {
       val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
       val gear = GearModeRead.fromJson(Settings.Global.getString(contentResolver, GearModeRead.SETTING))
+      if(gear!=null && gear!=1) dismissed=false
       PanelVisibility.reportedPark(homeVisible, settings.enabled, power.isInteractive, gear)
     }
     // Reported P is enough for visibility, never authorization to move a seat.
-    if (Settings.canDrawOverlays(this) && allowed) {
+    if(!settings.enabled) dismissed=false
+    if (!dismissed && Settings.canDrawOverlays(this) && allowed) {
       show()
     } else hide(true)
     }.onFailure { hide(); WidgetDiagnostics.record(this, "panel telemetry failed ${it.javaClass.simpleName}") }
@@ -109,16 +115,21 @@ class HomeVisibilityService : AccessibilityService() {
     if (panel != null && !fading) return
     if (fading) removePanel()
     val view = FloatingPanelView.create(this, {
-      runCatching { HomePanelSettings(this).enabled = false }
-        .onFailure { Toast.makeText(this, "Could not save panel choice", Toast.LENGTH_LONG).show() }
+      dismissed=true
+      Toast.makeText(this,"Hidden until next park",Toast.LENGTH_SHORT).show()
       hide()
     }, { id ->
       val preset = PresetStore(this).all().firstOrNull { it.id == id }
-      if (preset != null) {
+      if (preset != null && SeatMotionState.panelVisible && !Vehicle.moving()) {
         if (BuildConfig.DEMO) Toast.makeText(this, Vehicle.recall(this, preset).message, Toast.LENGTH_LONG).show()
-        else Vehicle.requestRecall(this,preset,origin=RecallOrigin.PANEL) { result -> panel?.findViewWithTag<View>("stop-seat-load")?.visibility=View.GONE;Toast.makeText(this,result.message,Toast.LENGTH_LONG).show() }
+        else Vehicle.requestRecall(this,preset,origin=RecallOrigin.PANEL) { result -> Toast.makeText(this,result.message,Toast.LENGTH_LONG).show() }
       }
-    }, previewOnly = false)
+    }, previewOnly=false,compact=PanelPlacement.compact(this),resize={
+      if(!Vehicle.moving()) runCatching {
+        PanelPlacement.setCompact(this,!PanelPlacement.compact(this))
+        removePanel();refreshVehicle()
+      }.onFailure { Toast.makeText(this,"Could not resize panel",Toast.LENGTH_SHORT).show() }
+    })
     val params = PanelPlacement.params(this)
     windows.addView(view, params); panel = view;SeatMotionState.panelVisible=true
     PanelPlacement.draggable(this, view, windows, params)
@@ -126,6 +137,7 @@ class HomeVisibilityService : AccessibilityService() {
     WidgetDiagnostics.record(this, "home panel shown")
   }
   fun hide(animated: Boolean = false) {
+    if(SeatMotionState.origin==RecallOrigin.PANEL) Vehicle.cancel()
     SeatMotionState.panelVisible=false
     if (!animated) homeVisible = false
     val view = panel ?: return

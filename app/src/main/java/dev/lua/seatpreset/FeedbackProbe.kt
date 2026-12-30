@@ -6,7 +6,6 @@ internal class FeedbackProbe(val axis:String,val startedAt:Long) {
     const val WINDOW_MS=10_000L
     const val MAX_SAMPLES=512
     val routes=setOf("NATIVE.setting","NATIVE.bodywork","COLLECTOR.setting","COLLECTOR.bodywork","typed-adb","car-property")
-    const val LIVE_GATE="Continuous movement locked: fast feedback and stopping delay need physical verification."
     fun liveMovementAllowed()=false
   }
   data class Sample(val route:String,val value:Double?,val beganAt:Long,val endedAt:Long,val cacheAtNs:Long?=null,val failure:String?=null) {
@@ -29,7 +28,7 @@ internal class FeedbackProbe(val axis:String,val startedAt:Long) {
   }
   @Synchronized fun summary():String=stats.entries.joinToString("\n") { (route,s)->
     val sorted=s.latencies.sorted();"$route: ${s.count} reads, ${s.changes} changes, ${s.failures} invalid; median ${sorted[sorted.size/2]} ms; last raw ${s.last ?: "unavailable"}"
-  }.ifBlank { "No accepted readings yet." }+"\nRaw SDK values may be defaults. Sample/cache times do not prove freshness. No movement path is unlocked."
+  }.ifBlank { "No accepted readings yet." }+"\nDiagnostic only. Raw SDK values may be defaults. Sample/cache times do not prove freshness."
 }
 
 /** Timing of observed post-release feedback, not a measurement of the physical motor stop. */

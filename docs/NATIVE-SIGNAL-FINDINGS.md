@@ -20,6 +20,10 @@ The owner reports the short trials worked and loading eventually reached the pre
 
 Private SDK review distinguishes mirror tilt FID 2004 / SettingDevice.turnRearviewMirror / property 0x21403b74 from the fold/unfold route. SDK action constants declare left left/right/up/down as 1/2/3/4 and right left/right/up/down as 5/6/7/8. The app checks these constants and the setting API signature at runtime. No native mirror-release event was captured: 0 is explicitly a stop candidate for an owner-confirmed 100 ms trial, not an established physical stop. Neither these trials nor a mirror-read timestamp enables mirror preset loading.
 
+## 0.2.0 evidence update
+
+The owner’s retained direct bodywork readings matched the typed observations at rest for three driver axes and four mirror axes. These comparisons were separate. They do not establish the update cadence under load. See [the current movement contract](SEAT-RECALL-CONTRACT.md) for the external evidence, the held direction path and the explicit mirror confirmation. Older trial limits below describe the previous build.
+
 ## Mirror trial report pending logs
 
 The owner reports no visible movement during a brief mirror trial. The trial details and logs have not been reviewed. This does not show whether a command was delivered, denied, ignored or otherwise ineffective, and it provides no physical mirror-stop confirmation. No setter, duration or mirror preset-loading behavior is changed on this report alone.

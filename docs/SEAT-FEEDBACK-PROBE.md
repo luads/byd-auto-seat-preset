@@ -1,10 +1,10 @@
 # Seat feedback diagnostic build
 
-This test gathers evidence for a future continuous controller. It sends no vehicle commands, grants no permissions and saves no preset. Existing preset loading still uses released pulses. Continuous movement is locked in the live app; probe results and owner markers cannot enable it.
+This optional comparison sends no vehicle commands, grants no permissions and saves no preset. Probe results and owner markers cannot start a load.
 
 ## Parked test
 
-1. Install the signed live 0.1.21/code 22 APK with replacement, preserving app data. Enable Developer tools in Settings and open **Seat feedback**.
+1. Install the signed live 0.2.0/code 23 APK with replacement, preserving app data. Enable Developer tools in Settings and open **Seat feedback**.
 2. Stay in P with the parking brake applied. Select Backrest, Fore/aft or Height. Tap **Record feedback · 10 seconds**.
 3. During that window, use the selected axis's physical seat control briefly and release it. Keep the app visible. The two marker buttons record when movement/release was reported; their times are not exact physical-action or motor-stop times.
 4. Let the recording finish. Repeat for the other axes if convenient. Leaving the screen stops acceptance. A slow in-flight call must return before another recording can start; there is no queued retry.
@@ -22,8 +22,6 @@ Readers run only during the owner-started foreground window, with no wake lock, 
 
 The API shape was checked against Android's [CarPropertyManager reference](https://developer.android.com/reference/android/car/hardware/property/CarPropertyManager) and [Car lifecycle reference](https://developer.android.com/reference/android/car/Car). No listener or setter is registered. Faster reads, matching values, advancing timestamps and markers are evidence to review, not ECU freshness or measured stopping guarantees.
 
-## Continuous framework and stop diagnostics
+## Live recall
 
-The demo-only framework holds one simulated direction while consuming non-blocking latest samples. It bounds the hold, rejects stale/future/backwards feedback, wrong direction, no progress and overshoot, checks eligibility, and attempts one release in finally even after an uncertain start. There is no native adapter and no live unlock preference. Field evidence must establish a usable feedback route and stopping behavior before a later build can wire one.
-
-Existing native pulse trials now record explicit post-release timing and later coordinate changes for the selected axis. Release-return time is captured before logging overhead. Normal recall now identifies a target crossing as overshoot before testing progress, and logs final drift without automatic correction. These diagnostic fixes do not change pulse timing, limits or movement guards.
+The diagnostic screen remains read-only. Live preset requests use the [held controller](SEAT-RECALL-CONTRACT.md) directly. No probe result enables movement.

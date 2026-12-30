@@ -8,10 +8,11 @@ internal object SeatMotionState {
   val operations=MotionOperationGate()
   @Volatile var mainVisible=false
   @Volatile var panelVisible=false
+  @Volatile var origin:RecallOrigin?=null
   @Volatile var progress=""
   fun token()=serial.get()
   fun current(token:Long)=serial.get()==token
-  fun cancel() { serial.incrementAndGet();progress="Stopping seat load…" }
+  fun cancel() { serial.incrementAndGet();progress="Stopping…" }
   fun surface(origin:RecallOrigin,context:android.content.Context):Boolean = when(origin) {
     RecallOrigin.CARD,RecallOrigin.EDITOR -> mainVisible
     RecallOrigin.PANEL -> panelVisible

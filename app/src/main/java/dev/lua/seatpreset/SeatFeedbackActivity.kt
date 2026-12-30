@@ -59,16 +59,14 @@ class SeatFeedbackActivity:Activity() {
       row.addView(mark,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(8) });marks+=mark
     };page.addView(row)
     output=text("Ready. Compare fixed SDK getters, the optional typed Car API and typed ADB readings.",17f);page.addView(output)
-    page.addView(text(FeedbackProbe.LIVE_GATE))
-    page.addView(button(if(BuildConfig.DEMO) "Simulate continuous trial" else "Continuous trial · locked") { simulate() }.apply { isEnabled=BuildConfig.DEMO })
-    page.addView(text("Share the private report through ADB Lab after the test. Reading changes and marker times cannot unlock live continuous movement."))
+    page.addView(text("Share the private report through ADB Lab after the test. Only a preset request can start a load."))
     setContentView(ScrollView(this).apply { addView(page) })
   }
   private fun begin() {
     if(!visible || !busy.compareAndSet(false,true)) { output.text="A feedback read is still running. Wait for it to return.";return }
     if(!SeatMotionState.operations.beginMotion()) { busy.set(false);output.text="A seat load, trial or update is already running.";return }
     val run=Run(FeedbackProbe(selected,now()),"feedback-probe-"+UUID.randomUUID());current=run
-    SeatDiagnostics.event(this,run.trace,"feedback-probe start axis=$selected windowMs=${FeedbackProbe.WINDOW_MS} startedAtMs=${now()} readOnly=true continuousEnabled=false sampleFreshness=unverified")
+    SeatDiagnostics.event(this,run.trace,"feedback-probe start axis=$selected windowMs=${FeedbackProbe.WINDOW_MS} startedAtMs=${now()} readOnly=true sampleFreshness=unverified")
     sdkWorker.execute { try { sdkLoop(run) } catch(e:Throwable) { fail(run,"sdk",e) } finally { done(run) } }
     adbWorker.execute { try { adbLoop(run) } catch(e:Throwable) { fail(run,"typed-adb",e) } finally { done(run) } }
     carWorker.execute { try { carLoop(run) } catch(e:Throwable) { fail(run,"car-property",e) } finally { done(run) } }
@@ -148,7 +146,7 @@ class SeatFeedbackActivity:Activity() {
   private fun done(run:Run) {
     if(run.remaining.decrementAndGet()==0) {
       run.model.stop()
-      SeatDiagnostics.event(this,run.trace,"feedback-probe finished readOnly=true continuousEnabled=false summary="+run.model.summary().replace('\n',';'))
+      SeatDiagnostics.event(this,run.trace,"feedback-probe finished readOnly=true summary="+run.model.summary().replace('\n',';'))
       SeatMotionState.operations.endMotion();busy.set(false)
       main.post { if(visible && current===run)render() }
     }
@@ -160,21 +158,6 @@ class SeatFeedbackActivity:Activity() {
     start.isEnabled=!busy.get();axisPicker.isEnabled=!busy.get();stop.isEnabled=open;marks.forEach { it.isEnabled=open }
     if(run==null && busy.get())output.text="An earlier recording has an in-flight read. Wait for it to return."
     if(run!=null)output.text=(if(open) "Recording. " else if(run.remaining.get()>0) "Stopped. Waiting for the in-flight read. " else "Recording complete. ")+run.model.summary()
-  }
-  private fun simulate() {
-    check(BuildConfig.DEMO && !FeedbackProbe.liveMovementAllowed()) { FeedbackProbe.LIVE_GATE }
-    if(busy.get()) { output.text="Stop recording first.";return }
-    var at=1_000L;var value=50.0;var held=0;var starts=0;var releases=0
-    val port=object:ContinuousSeatTrial.Port {
-      override fun clock()=at
-      override fun eligible()=true
-      override fun latest()=ContinuousSeatTrial.Sample(value,at)
-      override fun pause(ms:Long) { at+=ms;if(held!=0)value+=if(held==1) .25 else -.25 }
-      override fun signal(direction:Int) { held=direction;if(direction==0)releases++ else starts++ }
-    }
-    val outcome=runCatching { ContinuousSeatTrial.simulate(port,52.0) }
-    output.text=outcome.fold({ "Simulation complete: one start, one release; position $value; elapsed ${at-1000} ms. No vehicle command." },{ "Simulation stopped: ${it.message}" })
-    SeatDiagnostics.event(this,"continuous-simulation","starts=$starts releases=$releases final=$value elapsedMs=${at-1000} nativeCommands=0 liveEnabled=false")
   }
   override fun onResume() { super.onResume();visible=true;if(!::output.isInitialized)return;render();if(busy.get())main.post(tick) }
   override fun onPause() { visible=false;cancel("activity-hidden");main.removeCallbacksAndMessages(null);super.onPause() }

@@ -3,17 +3,16 @@
 Pre-alpha Android app for two favourite driving presets on BYD DiLink 5.
 Dark matte cards, editable driver names, preset backups and an optional home panel.
 
-**Real independent seat loading is enabled, experimental.** Enable **Allow seat movement**, park in P with the parking brake applied, and tap a saved card to load it. Captures made with 0.1.18 remain valid; older captures need recording once. Legacy coordinates are preserved but cannot silently become targets for the new loader. Names remain local preferences; new installs use Driver 1 and Driver 2.
+## Load a preset
 
-Loading uses native press/release signals and typed position feedback for fore/aft, backrest and height. Coarse-to-fine loading uses nominal 100–300 ms holds, with a target reserve and conservative observed-rate limit. Each hold is released before reading feedback. Developer tools exposes a persistent **Minimum command pause** selector under Seat movement: 0/100/200/300/500/750/1000 ms, default 500 ms. It applies to the next load and sets the minimum release-to-next-command interval, including feedback read time. Waiting remains cancellable and rechecks P/brake; changed coordinates during an added wait stop the load. Unchanged feedback still stops without a blind retry. This spacing is experimental, not a proven fix for missed commands. The loader still stops between pulses; it does not provide continuous movement. A load stops on cancellation, opt-out, P/brake loss, closed control surface, stale/unchanged feedback, movement away from target, another seat axis changing, overshoot or fixed signal/time limits. There is no automatic reverse correction or persisted/replayed movement. The duration does not guarantee physical travel or a hardware stop. Keep native controls ready. The owner reports the short trials and eventual preset load worked. Retained logs show one complete three-axis match after four unchanged-feedback failures; this is not a validated travel or stopping guarantee.
+**Experimental physical movement.** Stay in P with the parking brake applied, driver door closed and travel clear. Keep the physical controls ready. Check the seat and mirrors before driving. The new hold timing and mirror movement still need parked validation on the target firmware.
 
-The app also records available left/right mirror X/Y readings. **Preset loading does not move mirrors.** Optional confirmed mirror tilt trials are now available, separately from read-only comparisons. Their release=0 candidate still needs physical confirmation. Independent presets do not overwrite the native app's memory slots. NFC identity remains unproven; startup and updates never recall a preset.
+1. In Settings, use **Set up seat access** if shown. Enable **Allow seat movement** when ready.
+2. Tap an empty card or hold a saved card to save independent seat and available mirror coordinates. Compatible typed captures from 0.1.18 onward still work.
+3. Tap a saved card to load the seat. When all four mirror readings were saved, choose **Mirrors** and confirm **Mirrors only** or **Seat and mirrors** for that request. The home panel and child-lock shortcuts move only the seat.
+4. Use **Stop** to cancel. Each changed axis gets one held direction, followed by release and a settled position check. A reading in range does not confirm physical completion. The app never retries a stopped load or reverses to fix overshoot.
 
-See [the parked feedback test](docs/SEAT-FEEDBACK-PROBE.md) for the next car session.
-
-Developer tools > **Seat feedback** records a foreground 10-second read-only comparison of fixed seat getters from both SDK sources against typed ADB cache reads and the optional public Car property API. The latter is tried without changing permissions and may be unavailable on this firmware. Select one axis, start recording in P with the parking brake applied, and use the physical seat controls. Mark physical movement/release for later log review; marker times are reports, not measured physical stop times. Values, per-call timing, cache timestamps and failures use the private Lab report. A changing/default SDK value cannot enable actuation. Continuous-control simulation is demo-only; live continuous movement stays locked until feedback and stopping behavior are physically verified. The probe has no permission grant, preset save or vehicle-command path. Stop/leave cancels acceptance; an outstanding read must return before another recording can start.
-
-Developer tools > **Seat trials** provides one-axis seat pulses (100/200/300 ms) and eight mirror tilt choices (100 ms), with confirmation, readback and intervention markers, a typed seven-field read, and comparisons of mirror getters across both SDK sources. The old percentage and unsupported generic-float movement trials are retired. **Set up seat access** explicitly requests missing native control access; read-only setup remains read-only.
+No native memory slots are written. Startup, updates and phone identity never trigger a load. The [movement contract](docs/SEAT-RECALL-CONTRACT.md) covers timing, feedback and field limits. [Release notes](docs/RELEASE-0.2.0.md) cover the UI changes.
 
 ## Install
 
@@ -37,14 +36,14 @@ there is no always-on update worker, VPN, wake lock or wakeup alarm.
 
 Hold a preset card to save the current driver's seat position while in P. Tap a saved card to load its independent seat coordinates. No native memory slots or calibration loop are used.
 
-The live app uses a floating home panel. Standard Android widget setup and the old trial screens are removed.
+The live app uses a floating home panel. Compact and Full keep both favourites tappable. Drag the header to move it. Close hides the panel until the next park or service restart. Switch it off in Settings to disable it. Standard Android widget setup and the old trial screens are removed.
 The optional home panel stays visible on home while P is reported, without a preview timeout.
 It hides when another window opens, the screen turns off or gear becomes non-P/unknown.
 Panel taps and opt-in child-lock doubles use the same recall controller as the app. Stop is available in the app and panel while loading; another recognized child-lock double cancels an active load. File backup is a developer
 tool on supported devices. Sharing was removed because the car has no usable share targets.
 Presets and keys stay private on the device; exported preset backups contain personal data.
 
-Developer tools has **Set up vehicle readings**, **Inspect saved positions**, **Seat trials** and **View private report**.
+Developer tools has the read-only **Seat feedback** comparison, confirmed single-axis **Seat trials**, **Set up vehicle readings**, **Inspect saved positions**, **Seat trials** and **View private report**.
 New captures retain per-axis source and sample/cache timestamps; none establishes verified ECU freshness. Legacy coordinates are preserved. SDK signatures are kept in a separate bounded private inventory and included only in explicit diagnostic transfer.
 The private report records capture attempts, persisted save readback, request origins, raw P/parking-brake
 checks, child-lock state changes and failure causes. It is capped at 180,000 characters and is separate
