@@ -1,8 +1,8 @@
-## Startup and storage safeguards, 0.1.7
+## Startup and storage safeguards, 0.2.1
 
 Android user unlock is storage readiness, not a phone unlocking the car. Startup tracks process
 start, successful credential preference access, TCP availability and ADB authentication separately.
-The live OEM getter remains unavailable until its binding is validated. No readiness transition
+The live adapter validates each OEM reading separately. No readiness transition
 selects or applies a preset. Demo observations record their actual monotonic sample time separately
 from process and storage-ready times. There is no fresh unlock identity contract or automatic recall.
 
@@ -15,7 +15,7 @@ only existing keys and runs a bounded read-only authentication probe; it cannot 
 Only the explicit recovery switch is in device-protected `startup-bootstrap` preferences. Migration
 runs after Android unlock and checks persistence. An existing device-protected opt-out wins over
 legacy preferences. The old live default was not consent: an absent legacy switch migrates to off.
-If startup previously relied on that default, explicitly enable its switch in Developer settings.
+If startup previously relied on that default, use Restore connection after restart in Settings → Startup.
 Unreadable policy, WSS alone, an unknown port state and unknown settings never authorize recovery.
 Recovery checks the closed loopback port off the UI thread, writes only known-zero ADB settings,
 checks the returned write and read-back, and retries after unlock for BYD's second settings clear.
@@ -38,8 +38,10 @@ private driver labels and seat geometry and must be treated as personal backups,
 is no Telegram delivery in this app. **Unflushed memory cannot survive process death**, including
 BYD force-stop. These logs are best-effort evidence, not a persistent unlock-event journal.
 
-The existing shared recall controller, parked/brake evidence, stale-data veto, coordinate provenance
-checks and disabled live actuator remain unchanged. No gesture is armed by startup.
+A wake, user-present or unlock event renews the passive startup window. The system-bound
+accessibility observer resumes the enabled home panel and eligible shortcuts. Screen-off cancels
+active requests, hides the panel and stops shortcut sampling. Re-entry requires a fresh two-sided
+baseline. No edge, partial gesture or request survives restart. See [home integration](HOME-INTEGRATION.md).
 
 ### Validation still needed on the car
 
@@ -50,7 +52,7 @@ without moving a seat. Confirm no port/settings writes when recovery is disabled
 The local JVM checks simulate failure conditions; they do not establish firmware behavior or 12V
 consumption. No ADB writes or seat movement are needed for this implementation's validation.
 
-Phone identity and live gesture recognition remain unvalidated. Readiness or cached observations
+A double press worked in the field. Its behavior after a full power cycle still needs a car check. Readiness or cached observations
 never establish a driver's identity. The private research reports stay outside this public app.
 
 Adapted from lab commit 64a58f9f9fcd77a6274af308e24024d8e1c67681 and the startup lesson in

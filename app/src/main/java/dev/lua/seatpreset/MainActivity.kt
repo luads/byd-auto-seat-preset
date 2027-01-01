@@ -38,6 +38,15 @@ class MainActivity : ComponentActivity() {
   private var release: PublicRelease? = null
   private var updateMessage = "Check for a public release"
   private var updateBusy = false
+  private var applyingDriver=false
+  private fun cancelDriver() {
+    if(applyingDriver) {
+      cabinSession.cancel()
+      applyingDriver=false
+      Vehicle.progress.value=null
+    }
+  }
+  private val cabinSession by lazy { CabinSession(this) }
   private var captureBusy = false
   private var diagnosticPreparationBusy = false
   @Volatile private var captureSession = 0
@@ -67,10 +76,11 @@ class MainActivity : ComponentActivity() {
     outState.putBoolean("demoControls", demoControls)
     super.onSaveInstanceState(outState)
   }
-  override fun onResume() { super.onResume(); HomeVisibilityService.instance?.hide(); Startup.retry(this); if (::store.isInitialized) safeRender() }
+  override fun onResume() { super.onResume(); HomeVisibilityService.instance?.leaveHome(); Startup.retry(this); if (::store.isInitialized) safeRender() }
   override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus);SeatMotionState.mainVisible=hasFocus
+    if(!hasFocus) cancelDriver()
     if(!hasFocus && SeatMotionState.origin in listOf(RecallOrigin.CARD,RecallOrigin.EDITOR)) Vehicle.cancel() }
-  override fun onPause() { SeatMotionState.mainVisible=false;Vehicle.cancel();super.onPause() }
+  override fun onPause() { cancelDriver();SeatMotionState.mainVisible=false;Vehicle.cancel();super.onPause() }
   override fun onStop() { captureSession++; super.onStop() }
   override fun onDestroy() { runCatching { unregisterReceiver(unlockedReceiver) }; worker.shutdownNow(); super.onDestroy() }
 
@@ -111,7 +121,7 @@ class MainActivity : ComponentActivity() {
     val status=store.storageMessage() ?: when {
       BuildConfig.DEMO -> "Demo · no physical movement"
       !SeatControl.enabled(this) -> "Movement is off · enable it in Settings"
-      else -> "Hold a card to save · Load in P with the parking brake applied"
+      else -> "Load in P with the parking brake applied"
     }
     homeState.value=HomeState(presets,status,store.result.takeUnless { it.startsWith("Select either favourite") }.orEmpty(),BuildConfig.DEMO && store.developerMode)
     if(homeView==null) {
@@ -120,7 +130,9 @@ class MainActivity : ComponentActivity() {
         setContent { homeState.value?.let { state ->
           PresetScreen(state,settings={ settings=true;render() },
             add={ nameDialog("New preset","") { name -> store.save(store.all()+Preset(UUID.randomUUID().toString(),name));changed() } },
-            demo={ demoControls=true;render() },edit=::editPreset,save=::capture,load=::loadPreset)
+            demo={ demoControls=true;render() },edit=::editPreset,save=::capture,load=::loadPreset,driver={ preset ->
+              if(!captureBusy && !Vehicle.moving()) startActivity(Intent(this@MainActivity,DriverSetupActivity::class.java).putExtra("id",preset.id))
+            })
         } }
       }
       setContentView(checkNotNull(homeView))
@@ -129,8 +141,25 @@ class MainActivity : ComponentActivity() {
   private fun loadPreset(preset:Preset,axes:Set<String>?) {
     if(captureBusy || Vehicle.moving()) return toast("Wait for the current operation")
     if(BuildConfig.DEMO) { toast(Vehicle.recall(this,preset).message);render();return }
-    Vehicle.requestRecall(this,preset,axes,if(axes==null) RecallOrigin.CARD else RecallOrigin.EDITOR) { result ->
-      if(!isDestroyed) { toast(result.message);render() }
+    val origin=if(axes==null) RecallOrigin.CARD else RecallOrigin.EDITOR
+    val token=SeatMotionState.token()
+    Vehicle.requestRecall(this,preset,axes,origin) { result ->
+      if(!isDestroyed && !isFinishing) {
+        if(CabinPolicy.follow(preset,result.allowed,origin,SeatMotionState.current(token) && hasWindowFocus() && !settings)) {
+          applyingDriver=true
+          Vehicle.progress.value="Applying driver setup…"
+          cabinSession.run(preset,CabinSession.Job.APPLY) { cabin ->
+            applyingDriver=false
+            Vehicle.progress.value=null
+            val combined=result.message+" · "+cabin.message
+            runCatching { store.result=combined }
+            toast(combined)
+            render()
+          }
+        }
+        render()
+        if(!result.allowed || !preset.cabin.afterSeat || origin!=RecallOrigin.CARD) toast(result.message)
+      }
     }
   }
 
@@ -173,10 +202,11 @@ class MainActivity : ComponentActivity() {
   private fun renderSettings() {
     val bindings=ChildBindings(this)
     val panel=HomePanelSettings(this)
-    fun choice(preset:Preset)=PresetChoice(preset.id,preset.name)
+    fun choice(preset:Preset)=PresetChoice(preset.id,preset.name,preset.position!=null)
     settingsState.value=SettingsUiState(
       presets=store.all().map(::choice),favourites=store.favourites().map(::choice),storageMessage=store.storageMessage(),
       movementEnabled=SeatControl.enabled(this),movementPaused=!BuildConfig.DEMO && !SeatWritePolicy.allowed(),
+      bootReceiver=Startup.bootReceiver(this),observerReady=panel.observerEnabled(),observerConnected=HomeVisibilityService.instance!=null,
       homeReady=Settings.canDrawOverlays(this) && panel.observerEnabled(),homeEnabled=panel.enabled,
       seatAccess=VehicleReadSetup.missing(this).isEmpty() && checkSelfPermission(NativeSeatAccess.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED,
       compact=PanelPlacement.compact(this),panelWidth=PanelPlacement.width(this),panelMessage=panelSetupMessage,panelBusy=panelSetupBusy,
@@ -384,7 +414,7 @@ class MainActivity : ComponentActivity() {
   private fun captureLive(preset: Preset) {
     if (captureBusy || Vehicle.moving()) return toast("Wait for the current operation")
     AlertDialog.Builder(this).setTitle("Save current position for ${preset.name}?")
-      .setMessage(if (preset.position == null) "Park in P. Saves independent seat coordinates and available mirror readings. Load mirrors separately from this card." else "Park in P. Replace this independent seat position and available mirror readings?")
+      .setMessage(if (preset.position == null) "Stay in P. Save the current seat and available mirror positions?" else "Stay in P. Replace the saved seat and available mirror positions?")
       .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
         captureBusy = true; val session = captureSession
         toast("Saving position…")

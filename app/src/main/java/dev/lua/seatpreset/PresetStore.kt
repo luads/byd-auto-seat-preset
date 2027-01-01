@@ -43,6 +43,7 @@ class PresetStore(private val context: Context) {
     }
     repository.save(old.copy(presets = presets)); mirror()
     val persisted=repository.load().document.presets
+    check(persisted==presets) { "Preset readback did not match" }
     changed.forEach { next ->
       val actual=persisted.first { it.id==next.id }
       check(actual==next) { "Preset readback did not match" }
@@ -59,7 +60,7 @@ class PresetStore(private val context: Context) {
     repository.save(old.copy(favourites = FavouriteSlots.assign(old.favourites, slot, preset.id))); mirror()
   }
   fun acceptRecovery() = synchronized(lock) { StorageAccess.requireUnlocked(context); repository.save(repository.load().document); mirror() }
-  fun exportDocument(): String = synchronized(lock) { StorageAccess.requireUnlocked(context); PresetCodec.encode(repository.load().document) }
+  fun exportDocument(): String = synchronized(lock) { StorageAccess.requireUnlocked(context); PresetCodec.encode(PresetCodec.portable(repository.load().document)) }
   fun importDocument(raw: String) = synchronized(lock) { StorageAccess.requireUnlocked(context); repository.restore(raw); mirror() }
   private fun mirror() {
     // Compatibility copy for existing diagnostics only. The atomic document is authoritative.

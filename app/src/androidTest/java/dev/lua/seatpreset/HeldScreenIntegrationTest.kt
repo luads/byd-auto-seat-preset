@@ -31,7 +31,7 @@ class HeldScreenIntegrationTest:InstrumentationTestCase() {
     check(!BuildConfig.DEMO && !SeatControl.enabled(app))
     val store=PresetStore(app)
     check(store.storageMessage()==null)
-    val old=store.exportDocument()
+    val old=store.all()
     val result=store.result
     val previous=java.io.File(app.filesDir,"presets.previous.json")
     val backup=if(previous.exists()) previous.readBytes() else null
@@ -62,10 +62,10 @@ class HeldScreenIntegrationTest:InstrumentationTestCase() {
         assertEquals(position,store.favourites().first().position)
       } finally { instrumentation.runOnMainSync { activity.finish() } }
     } finally {
-      store.importDocument(old)
+      store.save(old)
       if(backup!=null) previous.writeBytes(backup) else previous.delete()
       store.result=result
-      assertEquals(old,store.exportDocument())
+      assertEquals(old,store.all())
     }
   }
 }

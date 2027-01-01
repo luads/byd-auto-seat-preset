@@ -140,17 +140,17 @@ for old in initial['presets']:
     assert old.get('position') == new.get('position'), 'Rename altered geometry'
 rename(first_name)
 assert document() == initial, 'Rename restore changed the preset document'
-tap('Change preset', contains=True)
+tap('Change favourite', contains=True)
 snapshot('02-favourite-picker')
 tap('Cancel')
 assert document() == initial
 # Favourite swapping preserves two distinct slots and all geometry.
 second_id=initial['favourites'][1]
 second_name=next(p['name'] for p in initial['presets'] if p['id']==second_id)
-tap('Change preset',contains=True)
+tap('Change favourite',contains=True)
 tap(second_name)
 assert document()['favourites']==[second_id,first_id]
-tap('Change preset',contains=True)
+tap('Change favourite',contains=True)
 tap(first_name)
 assert document()==initial
 # The visible movement opt-in persists, but these tests never request recall.

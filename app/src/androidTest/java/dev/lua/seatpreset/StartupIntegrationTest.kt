@@ -12,7 +12,11 @@ class StartupIntegrationTest : InstrumentationTestCase() {
   private lateinit var root: File
   private lateinit var base: Context
   override fun setUp() { super.setUp(); base = instrumentation.targetContext; root = File(base.cacheDir, "startup-qa").apply { deleteRecursively(); mkdirs() } }
-  override fun tearDown() { root.deleteRecursively(); super.tearDown() }
+  override fun tearDown() {
+    base.deleteSharedPreferences("qa-seat-presets-v1")
+    root.deleteRecursively()
+    super.tearDown()
+  }
   private fun context(unavailableUser: Boolean = false, unavailablePrefs: Boolean = false) = object : ContextWrapper(base) {
     override fun getApplicationContext(): Context = this
     override fun getFilesDir(): File = root
@@ -21,6 +25,21 @@ class StartupIntegrationTest : InstrumentationTestCase() {
       if (unavailablePrefs) throw IOException("injected credential failure")
       return super.getSharedPreferences("qa-$name", mode)
     }
+  }
+  fun testStartupStatusTracksReceiverOverridesOnEmulator() {
+    check(android.os.Build.HARDWARE in setOf("ranchu","goldfish"))
+    val manager=base.packageManager
+    val component=android.content.ComponentName(base,StartupReceiver::class.java)
+    val original=manager.getComponentEnabledSetting(component)
+    fun set(value:Int) = manager.setComponentEnabledSetting(component,value,android.content.pm.PackageManager.DONT_KILL_APP)
+    try {
+      set(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+      assertEquals(false,Startup.bootReceiver(base))
+      set(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+      assertEquals(true,Startup.bootReceiver(base))
+      set(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+      assertNull(Startup.bootReceiver(base))
+    } finally { set(original) }
   }
   fun testUnavailableUserNeverInspectsCredentialKeysOrPresets() {
     val c = context(unavailableUser = true)
@@ -42,6 +61,18 @@ class StartupIntegrationTest : InstrumentationTestCase() {
     assertNotNull(store.storageMessage()); assertTrue(store.all().all { it.position == null })
     assertTrue(runCatching { store.exportDocument() }.isFailure)
     assertFalse(File(root, "presets.json").exists())
+  }
+  fun testLocalDriverPreferencesStayLocalAndFileImportCannotOptIn() {
+    val store=PresetStore(context())
+    val profile=CabinProfile(mapOf(DisplayField.ANGLE to 6),Projection.ANDROID,"b".repeat(64),true)
+    val first=store.all().first()
+    store.save(store.all().map { if(it.id==first.id) it.copy(cabin=profile) else it })
+    val local=File(root,"presets.json").readText()
+    assertEquals(profile,PresetStore(context()).all().first().cabin)
+    assertFalse(store.exportDocument().contains("pairedKey"))
+    store.importDocument(local)
+    assertEquals(profile.copy(pairedKey=null,afterSeat=false),store.all().first().cabin)
+    assertEquals(first.position,store.all().first().position)
   }
   fun testAtomicLogsRetryAndPrivateClearDoesNotLeak() {
     var writable = false

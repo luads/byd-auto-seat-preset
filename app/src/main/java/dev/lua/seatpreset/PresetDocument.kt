@@ -32,9 +32,14 @@ object PresetCodec {
           put(axis, JSONObject().put("route",value.route).put("sampledAtMs",value.sampledAtMs).apply { value.cacheAtNs?.let { put("cacheAtNs",it) } })
         } })
       }) }
+      if(p.cabin.configured()) put("cabin",p.cabin.encode())
       p.capturedAtMs?.let { put("capturedAtMs", it) }
     }) }
   }
+  // No handset identifier or permission to follow a seat load crosses a file boundary.
+  fun portable(doc:PresetDocument)=doc.copy(presets=doc.presets.map {
+    it.copy(cabin=it.cabin.copy(pairedKey=null,afterSeat=false))
+  })
   fun encode(doc: PresetDocument): String {
     validate(doc)
     return JSONObject().put("schema", 1).put("presets", array(doc.presets)).put("favourites", JSONArray(doc.favourites)).toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Preset file is too large" } }
@@ -54,7 +59,7 @@ object PresetCodec {
       })
     }
     val at = if (p.has("capturedAtMs")) p.get("capturedAtMs").let { value -> require(value is Long || value is Int) { "Capture time must be an integer" }; (value as Number).toLong() } else null
-    Preset(string(p, "id"), string(p, "name"), position, at)
+    Preset(string(p, "id"), string(p, "name"), position, at, if(p.has("cabin")) CabinProfile.decode(p.getJSONObject("cabin")) else CabinProfile())
   }
   fun decode(raw: String): PresetDocument {
     require(raw.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Preset file is too large" }
@@ -100,7 +105,7 @@ class PresetRepository(private val disk: PresetPersistence, private val legacy: 
   }
   // Explicit confirmed import may replace damaged data. It never calls Vehicle.
   fun restore(raw: String) {
-    val next = PresetCodec.encode(PresetCodec.decode(raw))
+    val next = PresetCodec.encode(PresetCodec.portable(PresetCodec.decode(raw)))
     val old = runCatching { PresetCodec.encode(load().document) }.getOrNull()
     disk.write(next, old)
   }

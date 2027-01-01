@@ -5,7 +5,12 @@
   <!-- Owner grants this once with pm grant; installation alone does not grant it. -->
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-  <queries><package android:name="com.byd.mycar" /><package android:name="com.byd.data.collect" /><package android:name="dev.lua.adblab" /></queries>
+  <queries>
+    <package android:name="com.ts.appservice.caradapter" />
+    <package android:name="com.ts.androidauto.app" />
+    <package android:name="com.ts.carplay.app" />
+    <package android:name="com.ts.car.dcm.dccontroller" />
+    <package android:name="com.byd.mycar" /><package android:name="com.byd.data.collect" /><package android:name="dev.lua.adblab" /></queries>
   <uses-permission android:name="android.permission.BYDAUTO_SETTING_COMMON" />
   <uses-permission android:name="android.permission.BYDAUTO_SETTING_GET" />
   <uses-permission android:name="android.permission.BYDAUTO_SETTING_SET" />
@@ -23,6 +28,7 @@
     <activity android:name=".SeatCaptureActivity" android:exported="false" />
     <activity android:name=".SeatObservationTrialActivity" android:exported="false" />
     <activity android:name=".MotionPreviewActivity" android:exported="false" />
+    <activity android:name=".DriverSetupActivity" android:exported="false" />
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
@@ -35,7 +41,12 @@
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/preset_widget" />
     </receiver>
     <receiver android:name=".StartupReceiver" android:exported="false">
-      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+        <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+        <action android:name="com.byd.action.ACC_ON" />
+        <action android:name="com.byd.action.IGN_ON" />
+      </intent-filter>
     </receiver>
     <provider android:name=".SeatDiagnosticsProvider" android:authorities="${applicationId}.diagnostics" android:exported="false" android:grantUriPermissions="true" />
     <provider android:name=".UpdateApkProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true" />

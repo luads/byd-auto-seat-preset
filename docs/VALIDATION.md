@@ -112,3 +112,16 @@ Still pending: real BYD autostart/force-stop, overnight storage unlock and the s
 real ADB authorization timing, 12V behavior, OEM getter freshness, phone identity and live actuation.
 The emulators cannot establish those firmware and physical behaviors.
 No seat apply action was used in these checks.
+
+## 0.2.1 regression checks
+
+Use an isolated Android 11 emulator. The scripts below change only emulator state. Driver setup expects a new debug install. The panel script expects the live app to have completed panel setup, a working local connection and a stock Android 11 launcher. It temporarily varies a synthetic gear setting and restores the original value. No emulator script can validate physical movement or BYD power management.
+
+```sh
+python3 scripts/driver-smoke.py --serial emulator-5580
+python3 scripts/settings-smoke.py --serial emulator-5580 --output-dir /tmp/seat-settings
+python3 scripts/emulator-smoke.py --serial emulator-5580 --reset-demo-data
+python3 scripts/panel-smoke.py --serial emulator-5580
+```
+
+Use the signed release build with the separate Android test APK for the Lab transfer check. Leave movement disabled. The test target must have the offline QA build of Lab and no production credentials. Use `-PseatTestBuildType=release assembleLiveRelease assembleLiveReleaseAndroidTest` and run the Android instrumentation runner. Keep raw dumps and any screenshots with personal data outside the repository.

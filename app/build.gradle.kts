@@ -8,8 +8,8 @@ android {
     applicationId = "dev.lua.seatpreset"
     minSdk = 29
     targetSdk = 29
-    versionCode = providers.gradleProperty("seatVersionCode").orNull?.toInt() ?: 23
-    versionName = providers.gradleProperty("seatVersionName").orNull ?: "0.2.0"
+    versionCode = providers.gradleProperty("seatVersionCode").orNull?.toInt() ?: 24
+    versionName = providers.gradleProperty("seatVersionName").orNull ?: "0.2.1"
     testInstrumentationRunner = "android.test.InstrumentationTestRunner"
   }
   buildFeatures { buildConfig = true; compose = true }

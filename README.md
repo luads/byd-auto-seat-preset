@@ -5,14 +5,22 @@ Dark matte cards, editable driver names, preset backups and an optional home pan
 
 ## Load a preset
 
-**Experimental physical movement.** Stay in P with the parking brake applied, driver door closed and travel clear. Keep the physical controls ready. Check the seat and mirrors before driving. The new hold timing and mirror movement still need parked validation on the target firmware.
+**Experimental physical movement.** Stay in P with the parking brake applied, driver door closed and travel clear. Keep the physical controls ready. Check the seat and mirrors before driving. The owner reported successful seat loading. Check mirror behavior separately on your firmware.
 
 1. In Settings, use **Set up seat access** if shown. Enable **Allow seat movement** when ready.
-2. Tap an empty card or hold a saved card to save independent seat and available mirror coordinates. Compatible typed captures from 0.1.18 onward still work.
-3. Tap a saved card to load the seat. When all four mirror readings were saved, choose **Mirrors** and confirm **Mirrors only** or **Seat and mirrors** for that request. The home panel and child-lock shortcuts move only the seat.
+2. Choose **Save position** or hold the seat image on a saved card to save independent seat and available mirror coordinates. Compatible typed captures from 0.1.18 onward still work.
+3. Choose **Load seat** on a saved card. When all four mirror readings were saved, choose **Mirrors** and confirm **Mirrors only** or **Seat and mirrors** for that request. The home panel and child-lock shortcuts move only the seat.
 4. Use **Stop** to cancel. Each changed axis gets one held direction, followed by release and a settled position check. A reading in range does not confirm physical completion. The app never retries a stopped load or reverses to fix overshoot.
 
-No native memory slots are written. Startup, updates and phone identity never trigger a load. The [movement contract](docs/SEAT-RECALL-CONTRACT.md) covers timing, feedback and field limits. [Release notes](docs/RELEASE-0.2.0.md) cover the UI changes.
+No native memory slots are written. Startup, updates and phone identity never trigger a load. The [movement contract](docs/SEAT-RECALL-CONTRACT.md) covers timing, feedback and field limits. [Release notes](docs/RELEASE-0.2.1.md) cover the UI changes.
+
+## Driver setup (experimental)
+
+Open **Driver setup** below either favourite. Choose HUD height, angle, brightness, cluster navigation or a phone app. **Read current settings** fills available display values. Review the rest, then **Save**. Saving only updates the local profile. **Leave as is** skips a field.
+
+Use **Apply** then **Apply now** to try the saved preferences in P with the parking brake applied. Check the results in BYD. Seat and mirrors stay still. Optionally enable **Apply after loading the seat** to change the main button to **Load driver**. This runs setup once after a successful in-app seat load. Panel, child-lock and mirror actions stay separate.
+
+Selecting a paired phone requests a change to BYD’s favourite phone and a Bluetooth connection. Android Auto and CarPlay open their respective apps. BYD may keep an active session. The app never forces a disconnect. Clearing the preference stops future requests. To undo an applied change, use BYD settings. Compatibility needs a parked check. See [driver setup](docs/DRIVER-SETUP.md).
 
 ## Install
 
@@ -25,7 +33,7 @@ updates keep the same signing key and preserve data.
 ## Setup and updates
 
 Rename drivers in Settings. Enable the app in BYD's autostart manager.
-After home access setup, optionally enable Restore setup connection after restart.
+In **Settings → Startup**, check **Car startup settings**. Enable **Restore connection after restart** to let the app restore its local connection when BYD clears it. This switch is optional.
 The optional home panel requires one-time home access setup. ADB must already be enabled through
 your trusted setup route; approve Android's debugging prompt if shown.
 
@@ -34,7 +42,7 @@ signature. **Install updates automatically** is off by default and uses the app'
 Without that access, use the Android installer option. Checks run while the app is naturally alive;
 there is no always-on update worker, VPN, wake lock or wakeup alarm.
 
-Hold a preset card to save the current driver's seat position while in P. Tap a saved card to load its independent seat coordinates. No native memory slots or calibration loop are used.
+If the panel or shortcuts disappear after restart, check **Settings → Home panel**. Use **Reconnect home panel** if shown. **Developer tools → View setup log** shows startup, observer and connection status.
 
 The live app uses a floating home panel. Compact and Full keep both favourites tappable. Drag the header to move it. Close hides the panel until the next park or service restart. Switch it off in Settings to disable it. Standard Android widget setup and the old trial screens are removed.
 The optional home panel stays visible on home while P is reported, without a preview timeout.
@@ -43,7 +51,7 @@ Panel taps and opt-in child-lock doubles use the same recall controller as the a
 tool on supported devices. Sharing was removed because the car has no usable share targets.
 Presets and keys stay private on the device; exported preset backups contain personal data.
 
-Developer tools has the read-only **Seat feedback** comparison, confirmed single-axis **Seat trials**, **Set up vehicle readings**, **Inspect saved positions**, **Seat trials** and **View private report**.
+Developer tools has the read-only **Seat feedback** comparison, confirmed single-axis **Seat trials**, **Set up vehicle readings**, **Inspect saved positions** and **View private report**.
 New captures retain per-axis source and sample/cache timestamps; none establishes verified ECU freshness. Legacy coordinates are preserved. SDK signatures are kept in a separate bounded private inventory and included only in explicit diagnostic transfer.
 The private report records capture attempts, persisted save readback, request origins, raw P/parking-brake
 checks, child-lock state changes and failure causes. It is capped at 180,000 characters and is separate

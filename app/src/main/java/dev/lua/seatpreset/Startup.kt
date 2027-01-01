@@ -19,8 +19,26 @@ class SeatApp : Application() {
     super.onCreate()
     Startup.start(this)
     runCatching { registerReceiver(object : BroadcastReceiver() {
-      override fun onReceive(context: Context, intent: Intent) { Startup.retry(context) }
-    }, IntentFilter(Intent.ACTION_USER_UNLOCKED)) }
+      override fun onReceive(context:Context,intent:Intent) {
+        if(intent.action==Intent.ACTION_SCREEN_OFF) {
+          Vehicle.cancel()
+          HomeVisibilityService.instance?.suspendDashboard()
+          return
+        }
+        val reason=when(intent.action) {
+          Intent.ACTION_USER_UNLOCKED -> "unlock"
+          Intent.ACTION_USER_PRESENT -> "present"
+          else -> "wake"
+        }
+        Startup.watch(context)
+        HomeVisibilityService.instance?.resumeDashboard(reason)
+      }
+    }, IntentFilter().apply {
+      addAction(Intent.ACTION_USER_UNLOCKED)
+      addAction(Intent.ACTION_SCREEN_ON)
+      addAction(Intent.ACTION_SCREEN_OFF)
+      addAction(Intent.ACTION_USER_PRESENT)
+    }) }
   }
 }
 
@@ -82,20 +100,49 @@ object Startup {
   }
   // UI callers never do a socket connect on the main thread.
   fun reopen(context: Context): String { retry(context); return "Startup check requested" }
+  // BYD startup manager can disable this receiver independently of our own switches.
+  // Default manifest state says nothing about the OEM allowing a cold start.
+  fun bootReceiver(context:Context):Boolean?=runCatching {
+    val component=android.content.ComponentName(context,StartupReceiver::class.java)
+    when(context.packageManager.getComponentEnabledSetting(component)) {
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+      else -> null
+    }
+  }.getOrNull()
   fun start(context: Context) {
     times = StartupTimes(SystemClock.elapsedRealtime())
-    WidgetDiagnostics.record(context, "process started up=${times.processStartedAtMs}")
+    WidgetDiagnostics.record(context, "process started up=${times.processStartedAtMs} receiverOverride=${bootReceiver(context)}")
     reads.offer("channel-ready") { WidgetDiagnostics.record(context, "ADB authentication verified") }
-    retry(context)
-    val handler = Handler(Looper.getMainLooper())
-    val deadline = times.processStartedAtMs + 120_000L
-    val watch = object : Runnable {
+    watch(context)
+  }
+  private val main by lazy { Handler(Looper.getMainLooper()) }
+  private var watching:Runnable?=null
+  // Reuse the passive boot window after suspend. One pending callback at most.
+  fun watch(context:Context) {
+    val app=context.applicationContext
+    retry(app)
+    watching?.let { main.removeCallbacks(it) }
+    val deadline=SystemClock.elapsedRealtime()+120_000L
+    var checkedObserver=false
+    watching=object:Runnable {
       override fun run() {
-        if (SystemClock.elapsedRealtime() >= deadline) return
-        retry(context); handler.postDelayed(this, 5_000)
+        if(SystemClock.elapsedRealtime()>=deadline) return
+        if(!(app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive) return
+        retry(app)
+        val service=HomeVisibilityService.instance
+        if(service!=null) service.onStartupTick()
+        else if(!checkedObserver && deadline-SystemClock.elapsedRealtime()<=105_000L) runCatching {
+          checkedObserver=true
+          val panel=HomePanelSettings(app)
+          if(panel.enabled || ChildBindings(app).enabled)
+            WidgetDiagnostics.record(app,"home observer disconnected enrolled=${panel.observerEnabled()}")
+        }
+        main.postDelayed(this,5_000)
       }
-    }
-    handler.postDelayed(watch, 5_000)
+    }.also { main.postDelayed(it,5_000) }
   }
   fun retry(context: Context) {
     if (!gate.request()) return
